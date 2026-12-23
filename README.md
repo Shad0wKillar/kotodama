@@ -54,7 +54,7 @@ to understand what the script is doing.
 Everything needed is in Arch's official `extra` repo — no AUR required.
 
 ```sh
-sudo pacman -S grim slurp satty imv wl-clipboard cliphist rofi pipewire libnotify
+sudo pacman -S grim slurp satty imv wl-clipboard cliphist rofi pipewire libnotify gtk4-layer-shell python-gobject python-cairo
 ```
 
 | Package | Used for |
@@ -67,6 +67,7 @@ sudo pacman -S grim slurp satty imv wl-clipboard cliphist rofi pipewire libnotif
 | `rofi` | the picker menus (session browser, clipboard screenshot picker) |
 | `pipewire` | provides `pw-record`, used to capture microphone audio |
 | `libnotify` | `notify-send` — the status notifications each tool sends |
+| `gtk4-layer-shell` + `python-gobject` + `python-cairo` | click-through Wayland overlay pill shown while recording |
 
 `cliphist` needs a watcher running to actually record clipboard history. If your Hyprland
 config doesn't already start one, add this to your autostart:
@@ -385,6 +386,7 @@ getting dropped as "no speech detected."
 ```
 jobs.py                the job queue + single worker (all Groq calls go through it)
 dictate.py           standalone dictation (Super+D)
+overlay.py           floating Wayland audio-wave indicator shown while recording
 screenshot.sh         standalone screenshot + annotate (Super+A)
 clip-picker.sh         browse recent screenshots from clipboard history (Super+Shift+V)
 session.py             session start/end, add-screenshot, split-transcript (Super+R/I/Shift+I)

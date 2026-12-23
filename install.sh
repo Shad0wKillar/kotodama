@@ -129,7 +129,7 @@ command -v pacman >/dev/null || {
 }
 
 echo "==> Checking system packages..."
-PACKAGES=(grim slurp satty imv wl-clipboard cliphist rofi pipewire libnotify)
+PACKAGES=(grim slurp satty imv wl-clipboard cliphist rofi pipewire libnotify gtk4-layer-shell python-gobject python-cairo)
 TO_INSTALL=()
 for pkg in "${PACKAGES[@]}"; do
     pacman -Qi "$pkg" &>/dev/null || TO_INSTALL+=("$pkg")

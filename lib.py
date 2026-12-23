@@ -2,8 +2,10 @@ import array
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
+import sys
 import time
 import traceback
 import wave
@@ -18,6 +20,8 @@ LOG_FILE = STATE_DIR / "kotodama.log"
 FAILURE_LOG = STATE_DIR / "failures.jsonl"
 RATE_STATE_FILE = STATE_DIR / "ratelimit.json"
 COOLDOWN_FILE = STATE_DIR / "cooldown_until"
+INDICATOR_PID_FILE = STATE_DIR / "indicator.pid"
+OVERLAY_SCRIPT = PROJECT_DIR / "overlay.py"
 
 load_dotenv(PROJECT_DIR / ".env")
 
@@ -38,6 +42,13 @@ TOKEN_RESERVE = int(os.environ.get("KOTODAMA_TOKEN_RESERVE", "1500"))
 # queue, not just the one call, since every job draws on the same budget.
 RATE_LIMIT_WAIT = float(os.environ.get("KOTODAMA_RATE_LIMIT_WAIT", "60"))
 RATE_LIMIT_ATTEMPTS = int(os.environ.get("KOTODAMA_RATE_LIMIT_ATTEMPTS", "5"))
+INDICATOR_ENABLED = os.environ.get("KOTODAMA_INDICATOR", "1").lower() not in (
+    "0",
+    "false",
+    "no",
+)
+INDICATOR_POSITION = os.environ.get("KOTODAMA_INDICATOR_POSITION", "top")
+INDICATOR_MONITOR = os.environ.get("KOTODAMA_INDICATOR_MONITOR", "focused")
 
 # The cleanup model is a transcriptionist, not an assistant. Every failure mode
 # this prompt guards against is the same one: the model decides the speaker was
@@ -547,6 +558,106 @@ def stop_pw_record(pid, timeout=5.0):
             return
         time.sleep(0.1)
         waited += 0.1
+
+
+def _pid_alive(pid):
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
+def _indicator_python():
+    """Return a Python interpreter that has system GTK/Cairo bindings.
+
+    kotodama runs inside an isolated uv venv without system site-packages
+    (PyGObject, pycairo), so prefer /usr/bin/python3 when running in a venv.
+    """
+    if sys.prefix != sys.base_prefix:
+        sys_py = Path("/usr/bin/python3")
+        if sys_py.exists():
+            return str(sys_py)
+    return shutil.which("python3") or sys.executable
+
+
+def start_indicator(wav_path, pid_file=None):
+    """Show the floating recording wave indicator. Best-effort; never raises."""
+    if not INDICATOR_ENABLED or not os.environ.get("WAYLAND_DISPLAY"):
+        return
+    if not OVERLAY_SCRIPT.exists():
+        return
+    try:
+        STATE_DIR.mkdir(exist_ok=True)
+        if INDICATOR_PID_FILE.exists():
+            try:
+                old_pid = int(INDICATOR_PID_FILE.read_text().strip())
+                if _pid_alive(old_pid):
+                    return
+            except (OSError, ValueError):
+                pass
+            INDICATOR_PID_FILE.unlink(missing_ok=True)
+
+        cmd = [
+            _indicator_python(),
+            str(OVERLAY_SCRIPT),
+            "--wav",
+            str(wav_path),
+            "--position",
+            INDICATOR_POSITION,
+            "--monitor",
+            INDICATOR_MONITOR,
+        ]
+        if pid_file is not None:
+            cmd.extend(["--pid-file", str(pid_file)])
+
+        log_fh = open(LOG_FILE, "a")
+        try:
+            proc = subprocess.Popen(
+                cmd,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=log_fh,
+                start_new_session=True,
+            )
+        finally:
+            log_fh.close()
+        INDICATOR_PID_FILE.write_text(str(proc.pid))
+    except Exception as exc:
+        log("indicator: failed to start overlay", exc)
+
+
+def stop_indicator(timeout=0.5):
+    """Hide the floating recording wave indicator immediately. Never raises."""
+    try:
+        if not INDICATOR_PID_FILE.exists():
+            return
+        try:
+            pid = int(INDICATOR_PID_FILE.read_text().strip())
+        except (OSError, ValueError):
+            INDICATOR_PID_FILE.unlink(missing_ok=True)
+            return
+        INDICATOR_PID_FILE.unlink(missing_ok=True)
+
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except ProcessLookupError:
+            return
+
+        waited = 0.0
+        while waited < timeout:
+            if not _pid_alive(pid):
+                return
+            time.sleep(0.02)
+            waited += 0.02
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    except Exception as exc:
+        log("indicator: failed to stop overlay", exc)
 
 
 def _client():

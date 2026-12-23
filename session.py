@@ -40,9 +40,12 @@ def start_recording_segment():
     lib.STATE_DIR.mkdir(exist_ok=True)
     pid = lib.start_pw_record(WAV_FILE)
     PID_FILE.write_text(str(pid))
+    lib.start_indicator(WAV_FILE, PID_FILE)
 
 
-def stop_recording_segment():
+def stop_recording_segment(keep_indicator=False):
+    if not keep_indicator:
+        lib.stop_indicator()
     if not PID_FILE.exists():
         return None
     pid = int(PID_FILE.read_text())
@@ -75,9 +78,9 @@ def queue_finalize(session_id, index, wav_snapshot_path):
     )
 
 
-def finalize_current_segment(session_id, sdir):
+def finalize_current_segment(session_id, sdir, keep_indicator=False):
     """Stop recording and move the audio somewhere durable before touching the API."""
-    wav = stop_recording_segment()
+    wav = stop_recording_segment(keep_indicator=keep_indicator)
     if wav is None:
         return None
     idx = next_index(sdir / "transcripts", ".txt")
@@ -134,7 +137,7 @@ def split_transcript():
         lib.notify("No active session", "Press Super+R first to start one.")
         return
     sdir = session_dir(sid)
-    idx = finalize_current_segment(sid, sdir)
+    idx = finalize_current_segment(sid, sdir, keep_indicator=True)
     if idx is None:
         lib.notify("Segment empty", "No speech in that segment, starting next...")
     else:

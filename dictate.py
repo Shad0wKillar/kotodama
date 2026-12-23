@@ -20,13 +20,16 @@ def start_recording():
         return
     pid = lib.start_pw_record(WAV_FILE)
     PID_FILE.write_text(str(pid))
+    lib.start_indicator(WAV_FILE, PID_FILE)
     lib.notify("Dictation", "Recording... press again to stop")
 
 
 def stop_recording_and_process():
     if not PID_FILE.exists():
+        lib.stop_indicator()
         print("Not recording.", file=sys.stderr)
         return
+    lib.stop_indicator()
     pid = int(PID_FILE.read_text())
     lib.stop_pw_record(pid)
     PID_FILE.unlink(missing_ok=True)
